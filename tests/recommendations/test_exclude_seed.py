@@ -100,9 +100,9 @@ class ExcludeSeedTests(unittest.TestCase):
     def _assert_no_seed_in_supporter_done(self, events):
         """Across every supporter_done event, the seed item (stored under id
         ``seed_item`` with an item_url that normalizes to SEED) is never
-        emitted, but the genuine items DO appear. supporter_done items carry
-        no item_url, so the seed shows up only as its id ``seed_item`` — its
-        absence proves both the id-check and the url-check paths worked."""
+        emitted, but the genuine items DO appear. The seed shows up only as
+        its id ``seed_item`` — its absence proves both the id-check and the
+        url-check paths worked."""
         emitted_ids = set()
         saw_event = False
         for ev in events:
@@ -184,6 +184,90 @@ class ExcludeSeedTests(unittest.TestCase):
                 event_callback=events.append,
             )
         self._assert_no_seed_in_supporter_done(events)
+
+    def _emitted_urls(self, events):
+        """Map item id -> emitted item_url across all supporter_done events."""
+        urls = {}
+        for ev in events:
+            if ev.get("type") != "supporter_done":
+                continue
+            for it in ev.get("items", []):
+                urls[it["id"]] = it["item_url"]
+        return urls
+
+    def _fetch_with_urlless_item(self, rec):
+        """Like _fetch_including_seed but with an extra item stored WITHOUT an
+        item_url, so _store_item_metadata synthesizes its
+        bandcamp.com/album/<id> fallback."""
+        owns = {
+            "alice": [
+                ("a1", "https://artist.bandcamp.com/album/other-one"),
+                ("a3", ""),
+            ],
+        }
+
+        def fetch(username, data_key, first_page_only=False):
+            ids = []
+            for iid, url in owns.get(username, []):
+                rec._store_item_metadata(
+                    iid,
+                    {
+                        "item_title": f"title_{iid}",
+                        "band_name": "band",
+                        "item_url": url,
+                        "tralbum_id": iid,
+                    },
+                    True,
+                )
+                ids.append(iid)
+            return ids
+
+        return fetch
+
+    def test_supporter_done_items_carry_item_url(self):
+        """Cloud items emit their Bandcamp item_url (so the UI can resolve a
+        preview and play any node); the synthesized bandcamp.com/album/<id>
+        fallback — not a real page — is emitted as ""."""
+        rec = SupporterRecommender()
+        events: list[dict] = []
+        with patch.object(sr, "extract_supporters", return_value=["alice"]), \
+             patch.object(sr, "extract_item_id", return_value="seed_item"), \
+             patch.object(
+                 rec, "_get_supporter_items_curl_first",
+                 side_effect=self._fetch_with_urlless_item(rec),
+             ), \
+             patch.object(rec, "_hydrate_tags_for_items"):
+            rec.get_recommendations(
+                wishlist_item_url=SEED,
+                max_recommendations=10,
+                min_supporters=1,
+                first_page_only=True,
+                hydrate_tags=False,
+                event_callback=events.append,
+            )
+        urls = self._emitted_urls(events)
+        self.assertEqual(urls["a1"], "https://artist.bandcamp.com/album/other-one")
+        self.assertEqual(urls["a3"], "")
+
+    def test_random_items_supporter_done_carry_item_url(self):
+        """get_random_items' supporter_done events emit item_url too."""
+        rec = SupporterRecommender()
+        events: list[dict] = []
+        with patch.object(sr, "extract_supporters", return_value=["alice"]), \
+             patch.object(sr, "extract_item_id", return_value="seed_item"), \
+             patch.object(
+                 rec, "_get_supporter_items_curl_first",
+                 side_effect=self._fetch_with_urlless_item(rec),
+             ):
+            rec.get_random_items(
+                item_url=SEED,
+                num_items=10,
+                num_supporters=20,
+                event_callback=events.append,
+            )
+        urls = self._emitted_urls(events)
+        self.assertEqual(urls["a1"], "https://artist.bandcamp.com/album/other-one")
+        self.assertEqual(urls["a3"], "")
 
     def test_random_items_excludes_seed_when_extract_item_id_is_none(self):
         rec = SupporterRecommender()

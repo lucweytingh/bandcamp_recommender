@@ -418,11 +418,19 @@ class SupporterRecommender:
                                     normalize_item_url(info.get("item_url", "")) == seed_key
                                 ):
                                     continue
+                                # _store_item_metadata synthesizes a
+                                # bandcamp.com/album/<id> url when the
+                                # collection blob had none — that page
+                                # doesn't exist, so don't emit it.
+                                url = info.get("item_url", "")
+                                if url == f"https://bandcamp.com/album/{iid}":
+                                    url = ""
                                 items_meta.append({
                                     "id": iid,
                                     "title": info.get("item_title", ""),
                                     "band": info.get("band_name", ""),
                                     "src": item_src.get(iid, "collection"),
+                                    "item_url": url,
                                 })
                             event_callback({
                                 "type": "supporter_done",
@@ -1596,11 +1604,18 @@ class SupporterRecommender:
                                         normalize_item_url(info.get("item_url", "")) == seed_key
                                     ):
                                         continue
+                                    # Skip the synthesized
+                                    # bandcamp.com/album/<id> fallback url —
+                                    # that page doesn't exist.
+                                    url = info.get("item_url", "")
+                                    if url == f"https://bandcamp.com/album/{iid}":
+                                        url = ""
                                     items_meta.append({
                                         "id": iid,
                                         "title": info.get("item_title", ""),
                                         "band": info.get("band_name", ""),
                                         "src": "collection",
+                                        "item_url": url,
                                     })
                                 event_callback({
                                     "type": "supporter_done",
